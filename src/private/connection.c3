@@ -215,6 +215,10 @@ fn WcbArg[]? WcbMessage.unmarshal(&self, WcbMessageDesc* desc, WcbArg[] args)
 		unreachable("Message %s has too many arguments!", desc.name);
 	}
 
+	sz n_parsed = 0;
+
+	defer catch discard_arguments(self.ct.socket, desc, args[:n_parsed]);
+
 	foreach (arg_idx, WcbArgSignature sig : desc.signature)
 	{
 		switch (sig.type)
@@ -236,9 +240,24 @@ fn WcbArg[]? WcbMessage.unmarshal(&self, WcbMessageDesc* desc, WcbArg[] args)
 			case FD:
 				args[arg_idx].h = self.get_fd()!;
 		}
+		n_parsed++;
 	}
 
 	return args[:desc.signature.len];
+}
+
+fn void discard_arguments(
+	WcbSocket socket,
+	WcbMessageDesc* desc,
+	WcbArg[] args
+) @inline
+{
+	// Close any fd args that we have read
+	foreach (i, s : desc.signature[:args.len])
+	{
+		if (s.type != FD) continue;
+		socket.close(args[i].h);
+	}
 }
 
 macro void? write_words(WcbConnection* ct, WcbWord[] word) @local

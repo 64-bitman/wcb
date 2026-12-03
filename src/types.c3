@@ -1,6 +1,12 @@
 module wcb::types;
 
+import wcb;
 import libc;
+
+excuse
+{
+	INVALID_OPCODE
+}
 
 // Wire types
 alias WcbWord = uint;
@@ -74,4 +80,32 @@ interface WcbObject
 {
 	fn bool? dispatch(WcbHalfWord opcode, WcbArg[] args);
 	fn WcbInterface* get_interface();
+}
+
+<*
+ @param opcode : "Opcode of message to lookup"
+ @param type : "Type of message"
+ @return "Message description object"
+ @return? INVALID_OPCODE
+*>
+fn WcbMessageDesc*? WcbInterface.get_message(
+	&self,
+	WcbHalfWord opcode,
+	WcbMessageType type
+) @inline
+{
+	WcbMessageDesc[] descs = type == EVENT ? self.events : self.requests;
+	if (opcode >= descs.len) return INVALID_OPCODE~;
+
+	return &descs[opcode];
+}
+
+<*
+ @param [&inout] other : "Other interface to compare to"
+ @return "If both interfaces are the same"
+*>
+fn bool WcbInterface.equal(&self, WcbInterface* other) @inline
+{
+	if (other == null) return false;
+	return self == other || self.name == other.name;
 }
