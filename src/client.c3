@@ -92,15 +92,15 @@ fn void? create_proxies(
 <*
  Dispatch pending events on the socket without blocking.
 
- @param max : "Optional maximum number of events to dispatch"
+ @param max_events : "Optional maximum number of events to dispatch"
  @return "Number of events dispatched"
 *>
-fn sz? WcbDisplay.dispatch_pending(&self, sz max = 0)
+fn sz? WcbDisplay.dispatch_pending(&self, sz max_events = 0)
 {
 	WcbSocket socket = self.ct.get_socket();
 	sz n_dispatched  = 0;
 
-	while (n_dispatched < max)
+	while (n_dispatched < max_events)
 	{
 		WcbMessage msg;
 
@@ -155,6 +155,43 @@ fn sz? WcbDisplay.dispatch_pending(&self, sz max = 0)
 	}
 
 	return n_dispatched;
+}
+
+<*
+ Block until there are events to be read from the display. Returns number of
+ events dispatched.
+*>
+fn sz? WcbDisplay.dispatch(&self, sz max_events = 0)
+{
+	WcbSocket socket = self.ct.get_socket();
+	sz n_dispatched  = self.dispatch_pending(max_events: max_events)!;
+
+	if (n_dispatched > 0 || !&socket.poll) return n_dispatched;
+
+	while (true)
+	{
+		bool res = self.flush()!;
+
+		if (res) break;
+
+		while (true)
+		{
+			bool writable = true;
+
+			socket.poll(null, &writable)!;
+			if (writable) break;
+		}
+	}
+
+	while (true)
+	{
+		bool readable = true;
+
+		socket.poll(&readable, null)!;
+		if (readable) break;
+	}
+
+	return self.dispatch_pending(max_events: max_events)!;
 }
 
 <*

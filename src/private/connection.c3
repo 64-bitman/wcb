@@ -26,7 +26,7 @@ interface WcbSocket
 	fn void close(Fd fd);
 	fn Fd? dup(Fd fd);
 
-	fn int? poll(int revents) @optional;
+	fn void? poll(bool* readable, bool* writable) @optional;
 	fn void release() @optional;
 }
 
