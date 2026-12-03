@@ -41,7 +41,6 @@ fn void WcbDisplay.destroy(&self)
  Create proxies for all new_id arguments and update the argument list.
 *>
 fn void? create_proxies(
-	Allocator allocator,
 	WcbDisplay* display,
 	WcbProxy* parent,
 	WcbMessageDesc* desc,
@@ -54,7 +53,10 @@ fn void? create_proxies(
 
 		WcbInterface* obj_iface = desc.arg_interfaces[arg_idx];
 
-		WcbProxy* proxy = alloc::malloc_try(allocator, obj_iface.type.size)!;
+		WcbProxy* proxy = alloc::malloc_try(
+			display.allocator,
+			obj_iface.type.size
+		)!;
 
 		proxy.id = args[arg_idx].n;
 		proxy.version = parent.version;
@@ -64,7 +66,7 @@ fn void? create_proxies(
 
 		if (catch err = display.objects.insert_peer(proxy.id, obj))
 		{
-			alloc::free(allocator, proxy);
+			alloc::free(display.allocator, proxy);
 			return err~;
 		}
 
@@ -118,9 +120,20 @@ fn sz? WcbDisplay.dispatch_pending(&self, sz max = 0)
 		WcbArg[] args;
 
 		args = msg.unmarshal(desc, args_arr[..])!;
-		defer catch connection::discard_arguments(socket, desc, args);
 
-		connection::lookup_objects(desc, &self.objects, args)!;
+		{
+			defer catch connection::discard_arguments(socket, desc, args);
+			connection::lookup_objects(desc, &self.objects, args)!;
+			create_proxies(self, (WcbProxy*)lookup, desc, args)!;
+		}
+
+		// Dispatcher takes ownership of argumentss, even if there is an error.
+		// This is unless it is explicitly returned that it wasn't handled.
+		if (!obj.dispatch(msg.opcode, args)!)
+		{
+			connection::discard_arguments(socket, desc, args);
+		}
+		n_dispatched++;
 	}
 
 	return n_dispatched;
