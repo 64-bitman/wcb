@@ -1,0 +1,127 @@
+module wcb::client;
+
+import wcb;
+import wcb::connection @public;
+import wcb::table @public;
+
+struct WcbDisplay
+{
+	Allocator allocator;
+	WcbConnection ct;
+	WcbTable objects;
+
+	WcbId errid; // If not 0, then a fatal error has occured
+	uint errcode;
+	String errmsg; // Allocated!
+}
+
+struct WcbProxy
+{
+	WcbId id;
+	WcbVersion version;
+	WcbDisplay* display;
+}
+
+fn void WcbDisplay.init(&self, Allocator allocator, WcbSocket socket)
+{
+	self.allocator = allocator;
+	self.ct.init(allocator, socket);
+	self.objects.init(CLIENT, allocator);
+
+	self.errid = 0;
+}
+
+fn void WcbDisplay.destroy(&self)
+{
+	self.ct.release();
+	self.objects.release();
+}
+
+<*
+ Create proxies for all new_id arguments and update the argument list.
+*>
+fn void? create_proxies(
+	Allocator allocator,
+	WcbDisplay* display,
+	WcbProxy* parent,
+	WcbMessageDesc* desc,
+	WcbArg[] args
+) @local
+{
+	foreach (arg_idx, WcbArgSignature sig : desc.signature)
+	{
+		if (sig.type != NEW_ID) continue;
+
+		WcbInterface* obj_iface = desc.arg_interfaces[arg_idx];
+
+		WcbProxy* proxy = alloc::malloc_try(allocator, obj_iface.type.size)!;
+
+		proxy.id = args[arg_idx].n;
+		proxy.version = parent.version;
+		proxy.display = display;
+
+		any obj = any_make(proxy, obj_iface.type);
+
+		if (catch err = display.objects.insert_peer(proxy.id, obj))
+		{
+			alloc::free(allocator, proxy);
+			return err~;
+		}
+
+		args[arg_idx].o = obj;
+	}
+}
+
+<*
+
+*>
+fn sz? WcbDisplay.dispatch_pending(&self, sz max = 0)
+{
+	WcbSocket socket = self.ct.get_socket();
+	sz n_dispatched  = 0;
+
+	while (n_dispatched < max)
+	{
+		WcbMessage msg;
+
+		if (!self.ct.get_message(&msg)!) break;
+
+		WcbObject obj;
+		WcbInterface* iface;
+		WcbMessageDesc* desc;
+
+		any lookup = self.objects.lookup(msg.obj_id)!;
+
+		if (lookup.type == WcbInterface::typeid)
+		{
+			// Object is a zombie, discard the message
+			iface = (WcbInterface*)lookup;
+			desc = iface.get_message(msg.opcode, EVENT)!;
+
+			for (sz i = 0; i < desc.n_fd_args; i++)
+			{
+				socket.close(msg.get_fd()!);
+			}
+			continue;
+		}
+		else if (lookup == null)
+		{
+			// Object does not exist/has been destroyed already
+			continue;
+		}
+
+		obj = (WcbObject)lookup;
+		iface = obj.get_interface();
+		desc = iface.get_message(msg.opcode, EVENT)!;
+
+		WcbArg[core::MESSAGE_MAX_ARGS] args_arr;
+		WcbArg[] args;
+
+		args = msg.unmarshal(desc, args_arr[..])!;
+		defer catch connection::discard_arguments(socket, desc, args);
+
+		connection::lookup_objects(desc, &self.objects, args)!;
+	}
+
+	return n_dispatched;
+}
