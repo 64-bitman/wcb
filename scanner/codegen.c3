@@ -614,7 +614,7 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 
 		if (is_destructor && client)
 		{
-			printn(out, "self.base.destroy()!;")!;
+			printn(out, "self.base.destroy(&%s_INTERFACE)!;", iface_upper)!;
 		}
 
 		if (constructor != null)

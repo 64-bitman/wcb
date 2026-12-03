@@ -4,7 +4,12 @@ import wcb;
 import wcb::connection @public;
 import wcb::table @public;
 
-typedef PrivDisplay (WlDisplayEvents) = WcbDisplay;
+excuse
+{
+	DISPLAY_ERROR
+}
+
+typedef PrivDisplay (WlDisplayEvents) @local = inline WcbDisplay;
 
 struct WcbDisplay
 {
@@ -49,6 +54,8 @@ fn void WcbDisplay.destroy(&self)
 
 	self.ct.release();
 	self.objects.release();
+
+	if (self.errid != 0) self.errmsg.free(self.allocator);
 }
 
 <*
@@ -58,12 +65,30 @@ fn void WcbDisplay.destroy(&self)
 *>
 fn bool? WcbDisplay.flush(&self)
 {
+	if (self.errid != 0) return DISPLAY_ERROR~;
+
 	while (true)
 	{
 		sz w = self.ct.flush()!;
 		if (w == 0) break;
 	}
 	return self.ct.pending_output() == 0;
+}
+
+fn void? PrivDisplay.error(&self, WcbId id, uint code, String msg) @dynamic
+{
+	String old;
+	if (self.errid != 0) old = self.errmsg;
+	defer try old.free(self.allocator);
+
+	self.errmsg = msg.copy_try(self.allocator)!;
+	self.errid = id;
+	self.errcode = code;
+}
+
+fn void? PrivDisplay.delete_id(&self, uint id) @dynamic
+{
+	self.objects.remove(id)!;
 }
 
 <*
@@ -111,6 +136,8 @@ fn void? create_proxies(
 *>
 fn sz? WcbDisplay.dispatch_pending(&self, sz max_events = 0)
 {
+	if (self.errid != 0) return DISPLAY_ERROR~;
+
 	WcbSocket socket = self.ct.get_socket();
 	sz n_dispatched  = 0;
 
@@ -159,7 +186,7 @@ fn sz? WcbDisplay.dispatch_pending(&self, sz max_events = 0)
 			create_proxies(self, (WcbProxy*)lookup, desc, args)!;
 		}
 
-		// Dispatcher takes ownership of argumentss, even if there is an error.
+		// Dispatcher takes ownership of arguments, even if there is an error.
 		// This is unless it is explicitly returned that it wasn't handled.
 		if (!obj.dispatch(msg.opcode, args)!)
 		{
@@ -208,11 +235,36 @@ fn sz? WcbDisplay.dispatch(&self, sz max_events = 0)
 	return self.dispatch_pending(max_events: max_events)!;
 }
 
-<*
+typedef WcbCallback (WlCallbackEvents) @local = inline bool;
 
-*>
-fn void? WcbDisplay.roundtrip(&self)
+fn void? WcbCallback.done(&self, uint data @unused) @dynamic
 {
+	*self = (WcbCallback)true;
+}
+
+<*
+ Do a roundtrip on the display and block. This internally calls wl_display.sync
+ and waits for the wl_callback.done event. Returns number of events dispatched
+ in total.
+*>
+fn sz? WcbDisplay.roundtrip(&self)
+{
+	if (self.errid != 0) return DISPLAY_ERROR~;
+
+	WcbCallback done = (WcbCallback)false;
+
+	WlCallback* callback = self.display.sync()!;
+
+	callback.set_impl(&done);
+
+	sz n_dispatched = 0;
+
+	defer catch if (!done) callback.destroy()!!;
+
+	while (self.errid == 0 && !done) n_dispatched += self.dispatch()!;
+
+	if (self.errid != 0) return DISPLAY_ERROR~;
+	return n_dispatched;
 }
 
 <*
@@ -239,11 +291,24 @@ fn any? create_proxy(
 	return any_make(proxy, iface.type);
 }
 
-fn void? WcbProxy.destroy(&self) @inline
+<*
+ Destroy a proxy, this will make it a zombie if "iface" is nonnull.
+
+ @param iface : "The interface of the proxy"
+*>
+fn void? WcbProxy.destroy(&self, WcbInterface* iface = null) @inline
 {
 	assert(self.id != 1); // Can't destroy display normally
 	defer alloc::free(self.display.allocator, self);
-	self.display.objects.remove(self.id)!;
+
+	if (iface == null)
+	{
+		self.display.objects.remove(self.id)!;
+	}
+	else
+	{
+		self.display.objects.replace(self.id, iface)!;
+	}
 }
 
 macro void? WcbProxy.marshal(&self, WcbHalfWord opcode, ...)

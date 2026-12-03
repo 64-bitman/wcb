@@ -239,7 +239,8 @@ fn WcbArg[]? WcbMessage.unmarshal(&self, WcbMessageDesc* desc, WcbArg[] args)
 			case OBJECT:
 			case NEW_ID:
 				args[arg_idx].n = self.get_word()!;
-				if (sig.type == OBJECT && args[arg_idx].n == 0 && !sig.nullable)
+				if (args[arg_idx].n == 0
+					&& (!sig.nullable || sig.type == NEW_ID))
 				{
 					return NULL_ARG_NOT_EXPECTED~;
 				}

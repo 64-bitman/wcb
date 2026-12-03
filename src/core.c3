@@ -1,6 +1,5 @@
 module wcb::core;
 
-
 const sz MESSAGE_MAX_LEN    = 4096;
 const uint MESSAGE_MAX_ARGS = 20;
 const uint MESSAGE_MAX_FDS  = 28; // Taken from libwayalnd
