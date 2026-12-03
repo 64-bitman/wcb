@@ -12,7 +12,9 @@ excuse
 	MESSAGE_TOO_SHORT,
 	INVALID_STRING,
 	EXPECTED_FD,
-	NULL_ARG_NOT_EXPECTED
+	NULL_ARG_NOT_EXPECTED,
+	UNKNOWN_OBJECT,
+	INVALID_OBJECT
 }
 
 // None of the methods should block (except "poll()")
@@ -237,6 +239,10 @@ fn WcbArg[]? WcbMessage.unmarshal(&self, WcbMessageDesc* desc, WcbArg[] args)
 			case OBJECT:
 			case NEW_ID:
 				args[arg_idx].n = self.get_word()!;
+				if (sig.type == OBJECT && args[arg_idx].n == 0 && !sig.nullable)
+				{
+					return NULL_ARG_NOT_EXPECTED~;
+				}
 			case FD:
 				args[arg_idx].h = self.get_fd()!;
 		}
@@ -257,6 +263,40 @@ fn void discard_arguments(
 	{
 		if (s.type != FD) continue;
 		socket.close(args[i].h);
+	}
+}
+
+<*
+ Lookup all object arguments and update the argument list.
+*>
+fn void? lookup_objects(WcbMessageDesc* desc, WcbTable* objects, WcbArg[] args)
+{
+	foreach (arg_idx, WcbArgSignature sig : desc.signature)
+	{
+		if (sig.type != OBJECT) continue;
+
+		any lookup = objects.lookup(args[arg_idx].n)!;
+
+		if (lookup.type == WcbInterface::typeid)
+		{
+			// Object is a zombie, just set arg to null
+			args[arg_idx].o = null;
+			continue;
+		}
+		else if (lookup == null)
+		{
+			return UNKNOWN_OBJECT~;
+		}
+
+		WcbObject obj           = (WcbObject)lookup;
+		WcbInterface* obj_iface = obj.get_interface();
+
+		// Check if interface matches
+		if (obj_iface.equal(
+			desc.arg_interfaces[arg_idx]
+		)) return INVALID_OBJECT~;
+
+		args[arg_idx].o = lookup;
 	}
 }
 

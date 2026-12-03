@@ -72,8 +72,12 @@ struct WcbInterface
 	// Version of interface
 	WcbVersion version;
 
+	// Message descriptions
 	WcbMessageDesc[] events;
 	WcbMessageDesc[] requests;
+
+	// The typeid of the specific object type used
+	typeid type;
 }
 
 interface WcbObject
