@@ -75,7 +75,13 @@ fn void test_basic() @test => @pool()
 	test::eq(msg.opcode, (WcbHalfWord)0);
 
 	test::eq(msg.get_word()!!, (WcbWord)12);
-	test::eq(msg.get_string()!!, "hello");
+
+	String str = msg.get_string()!!;
+	test::eq(str, "hello");
+	// Should aligned to word size. This doesn't really work because it we don't
+	// control what memory address the string gets, but oh well.
+	test::@check(mem::ptr_is_aligned(str.ptr, WcbWord::alignment));
+
 	test::@error(msg.get_string(), connection::MESSAGE_TOO_SHORT);
 
 	test::@check(!ct.get_message(&msg)!!);
@@ -99,8 +105,8 @@ fn void test_multiple() @test => @pool()
 	test::@check(ct.get_message(&msg2)!!);
 	test::@check(ct.get_message(&msg3)!!);
 
-	WcbMessage*[] msgs = {&msg1, &msg2, &msg3};
-	WcbWord i = 99;
+	WcbMessage*[] msgs = { &msg1, &msg2, &msg3 };
+	WcbWord i          = 99;
 
 	foreach (msg : msgs)
 	{
@@ -110,4 +116,63 @@ fn void test_multiple() @test => @pool()
 		test::eq(msg.get_word()!!, i++);
 		test::eq(msg.get_word()!!, i++);
 	}
+}
+
+// Test string arguments (also tests array arguments as well)
+fn void test_strings() @test => @pool()
+{
+	test::@setup(&setup, &teardown);
+
+	ct.write(
+		1,
+		0,
+		WcbArgType.STRING,
+		WcbArgType.STRING,
+		WcbArgType.STRING,
+		"hel", // Exact multiple of word size
+		{ }, // null string
+		"" // Should also send nul byte?
+	)!!;
+	ct.flush()!!;
+
+	WcbMessage msg;
+
+	test::@check(ct.get_message(&msg)!!);
+
+	test::eq(msg.get_string()!!, "hel");
+	test::eq(msg.get_string()!!, (String) { });
+	test::eq(msg.get_string()!!, (String) { });
+}
+
+// Test invalid strings/arrays
+fn void test_invalid() @test => @pool()
+{
+	test::@setup(&setup, &teardown);
+
+	char[] str = { 1, 0, 2, 3, 0 };
+
+	ct.write(1, 0, WcbArgType.STRING, str)!!;
+	ct.flush()!!;
+
+	WcbMessage msg;
+
+	test::@check(ct.get_message(&msg)!!);
+
+	test::@error(msg.get_string(), connection::INVALID_STRING);
+}
+
+// Test fd args
+fn void test_fd() @test => @pool()
+{
+	test::@setup(&setup, &teardown);
+
+	ct.write(1, 0, WcbArgType.FD, WcbArgType.FD, 100, 200)!!;
+	ct.flush()!!;
+
+	WcbMessage msg;
+
+	test::@check(ct.get_message(&msg)!!);
+	test::eq(msg.get_fd()!!, 100);
+	test::eq(msg.get_fd()!!, 200);
+	test::@error(msg.get_fd(), connection::EXPECTED_FD);
 }

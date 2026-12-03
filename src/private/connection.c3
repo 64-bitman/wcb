@@ -122,6 +122,7 @@ fn bool? WcbConnection.get_message(&self, WcbMessage* msg)
 	msg.obj_id = header[0];
 	msg.opcode = (WcbHalfWord)(header[1] & 0x0000ffff);
 	msg.args = args[:args_len << 2];
+	msg.offset = 0;
 
 	return true;
 }
@@ -156,9 +157,10 @@ fn char[]? WcbMessage.get_array(&self) @inline
 		return MESSAGE_TOO_SHORT~;
 	}
 
-	sz wordlen        = mem::aligned_offset(len, WcbWord::size);
+	sz wordlen        = mem::aligned_offset(len, WcbWord::size) >> 2;
 	WcbWord[] wordarr = self.args[self.offset:wordlen];
 
+	self.offset += (uint)wordlen;
 	// Turn into a char slice with actual length of array/string
 	return ((char*)wordarr.ptr)[:len];
 }
@@ -264,6 +266,7 @@ macro void? WcbConnection.write(&self, WcbId obj_id, WcbHalfWord opcode, ...)
 
 	WcbWord slen;
 	sz min;
+	Fd fd;
 
 	$for var $i = 0; $i < $n_args; $i++:
 		$switch ($vaarg[$i]):
@@ -304,7 +307,7 @@ macro void? WcbConnection.write(&self, WcbId obj_id, WcbHalfWord opcode, ...)
 				}
 			$case FD:
 				// If duping fd fails, then its fatal anyways
-				Fd fd = self.socket.dup($vaarg[$n_args + $i])!;
+				fd = self.socket.dup($vaarg[$n_args + $i])!;
 				if (catch err = self.out_fds.append(fd))
 				{
 					self.socket.close(fd);

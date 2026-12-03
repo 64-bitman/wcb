@@ -27,8 +27,45 @@ union WcbArg
 	uint u;
 	WcbFixed f;
 	String s;
-	any o;
-	any n;
+	void* o;
+	void* n;
 	char[] a;
 	Fd h;
+}
+
+bitstruct WcbArgSignature : char
+{
+	WcbArgType type : 0..3;
+	bool nullable : 4;
+}
+
+struct WcbMessageDesc
+{
+	// Name of message
+	String name;
+
+	// Minimum version of this message
+	WcbVersion since;
+
+	// Signature of arguments
+	WcbArgSignature[] signature;
+
+	// Interfaces of object/new_id arguments in "signature". Other types are
+	// marked as null.
+	WcbInterface*[] arg_interfaces;
+
+	// Number of fd args in "signature"
+	sz n_fd_args;
+}
+
+struct WcbInterface
+{
+	// Name of interface
+	String name;
+
+	// Version of interface
+	WcbVersion version;
+
+	WcbMessageDesc[] events;
+	WcbMessageDesc[] requests;
 }
