@@ -12,9 +12,11 @@
   // Version using semantic versioning.
   "version": "0.1.0",
   // Sources compiled for all targets.
-  "sources": [ "src/**" ],
+  "sources": [ "src/**", "build/client_protocol.c3" ],
   // Test sources compiled for all targets.
   "test-sources": [ "test/**" ],
+
+  "script-dir": ".",
   // C sources if the project also compiles C sources
   // relative to the project file.
   // "c-sources": [ "csource/**" ],
@@ -29,11 +31,17 @@
   // "target": "windows-x64",
   // Targets.
   "targets": {
-    "wayland-c3": {
-      // Executable or library.
-      "type": "executable",
-      // Additional libraries, sources
-      // and overrides of global settings here.
+      "protocol": {
+          "type": "prepare",
+          "depends-on": [ "wcb_scanner" ],
+          "exec": [
+              "build/wcb_scanner \"wcb::protocol\" client protocol/wayland.xml build/client_protocol.c3",
+              "build/wcb_scanner \"wcb::protocol\" server protocol/wayland.xml build/server_protocol.c3"
+          ]
+      },
+      "wcb_scanner": {
+        "type": "executable",
+        "sources": ["scanner/**"]
     },
   },
   // Global settings.

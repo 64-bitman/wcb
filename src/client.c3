@@ -4,11 +4,15 @@ import wcb;
 import wcb::connection @public;
 import wcb::table @public;
 
+typedef PrivDisplay (WlDisplayEvents) = WcbDisplay;
+
 struct WcbDisplay
 {
 	Allocator allocator;
 	WcbConnection ct;
 	WcbTable objects;
+
+	WlDisplay display;
 
 	WcbId errid; // If not 0, then a fatal error has occured
 	uint errcode;
@@ -22,17 +26,27 @@ struct WcbProxy
 	WcbDisplay* display;
 }
 
-fn void WcbDisplay.init(&self, Allocator allocator, WcbSocket socket)
+fn void? WcbDisplay.init(&self, Allocator allocator, WcbSocket socket)
 {
 	self.allocator = allocator;
 	self.ct.init(allocator, socket);
 	self.objects.init(CLIENT, allocator);
+
+	defer catch self.destroy();
+
+	self.display.id = 1;
+	self.display.version = 1;
+	self.display.display = self;
+	(void)self.objects.insert(&self.display)!!;
+	self.display.set_impl((PrivDisplay*)self);
 
 	self.errid = 0;
 }
 
 fn void WcbDisplay.destroy(&self)
 {
+	self.display.destroy()!!; // Shouldn't fail
+
 	self.ct.release();
 	self.objects.release();
 }

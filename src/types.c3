@@ -1,6 +1,7 @@
 module wcb::types;
 
 import wcb;
+import std::math;
 import libc;
 
 excuse
@@ -112,4 +113,16 @@ fn bool WcbInterface.equal(&self, WcbInterface* other) @inline
 {
 	if (other == null) return false;
 	return self == other || self.name == other.name;
+}
+
+<* Convert a fixed point to a double *>
+fn double WcbFixed.to_double(self) @inline
+{
+	return (double)self / 256.0;
+}
+
+<* Get a fixed point from a double *>
+fn WcbFixed double.to_fixed(self) @inline
+{
+	return (WcbFixed)math::nearbyint(self * 256.0);
 }
