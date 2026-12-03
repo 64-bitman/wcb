@@ -53,7 +53,7 @@ fn void? print_constsets(OutStream out, WaylandInterface* iface) @local
 	foreach (&enumr : iface.enums)
 	{
 		String ename = get_type(enumr.name);
-		printn(out, "constset %s%s : uint", iface_type, ename)!;
+		printn(out, "constset %s%s : inline WcbWord", iface_type, ename)!;
 		printn(out, "{")!;
 
 		tablevel++;
@@ -334,12 +334,7 @@ fn void? print_dispatch(OutStream out, WaylandInterface* iface) @local
 	)!;
 
 
-	printn(out, "if (impl == null)")!;
-	printn(out, "{")!;
-	tablevel++;
-	printn(out, "return false;")!;
-	tablevel--;
-	printn(out, "}")!;
+	printn(out, "if (impl == null) return false;")!;
 
 	printn(out, "switch (opcode)")!;
 	printn(out, "{")!;
@@ -464,23 +459,48 @@ fn void? print_set_impl(OutStream out, WaylandInterface* iface) @local
 
 fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 {
-	bool has_destroy = false;
-
 	// TODO: add contracts (such as checking if interface implementor type is a
 	// WcbProxy)
 	foreach (&method : methods)
 	{
-		print(out, "fn void? %s.%s(&self", iface_type, method.name)!;
-
-		bool is_registry_bind   = false;
 		WaylandArg* constructor = null;
-		bool is_destructor      = method.type == "destructor";
+		bool is_registry_bind   = false;
 
-		if (is_destructor) has_destroy = true;
+		// Check if method is a constructor
+		foreach (&arg : method.args)
+		{
+			if (arg.type == "new_id")
+			{
+				if (arg.iface == "") is_registry_bind = true;
+				constructor = arg;
+				break;
+			}
+		}
+
+		print(out, "fn ")!;
+		if (constructor != null)
+		{
+			if (is_registry_bind)
+			{
+				printi(out, "any?")!;
+			}
+			else
+			{
+				printi(out, "%s*?", get_type(constructor.iface))!;
+			}
+		}
+		else
+		{
+			printi(out, "void?")!;
+		}
+		printi(out, " %s.%s(&self", iface_type, method.name)!;
+
+		bool is_destructor = method.type == "destructor";
 
 		// Print parameters
 		foreach (&arg : method.args)
 		{
+			if (arg.type == "new_id" && !is_registry_bind) continue;
 			printi(out, ", ")!;
 			switch (arg.type)
 			{
@@ -505,15 +525,8 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 					}
 					printi(out, "%s* _%s", get_type(arg.iface), arg.name)!;
 				case "new_id":
-					constructor = arg;
-					if (arg.iface == "")
-					{
-						// Special case for wl_registry.bind
-						printi(out, "WcbObject obj, WcbVersion version")!;
-						is_registry_bind = true;
-						break;
-					}
-					printi(out, "%s* _%s", get_type(arg.iface), arg.name)!;
+					// Special case for wl_registry.bind
+					printi(out, "WcbInterface* iface, WcbVersion version")!;
 			}
 		}
 
@@ -525,10 +538,27 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 		{
 			if (is_registry_bind)
 			{
+				print(out, "any new = client::create_proxy(self, ")!;
+				printni(out, "iface, version)!;")!;
 			}
 			else
 			{
+				String ctype = get_type(constructor.iface);
+				print(
+					out,
+					"%s* new = (%s*)client::create_proxy(self, ",
+					ctype,
+					ctype
+				)!;
+				printni(
+					out,
+					"&%s_INTERFACE)!;",
+					constructor.iface.to_upper_tcopy()
+				)!;
 			}
+			// Shouldn't fail. Must cast since we don't want to call the
+			// specific destroy method for the proxy.
+			printn(out, "defer catch ((WcbProxy*)new).destroy()!!;")!;
 		}
 
 		print(
@@ -556,15 +586,15 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 
 			if (arg.type == "new_id")
 			{
-				if (arg.iface == "")
+				if (arg.iface == "" && client)
 				{
 					// wl_registry.bind
-					printi(out, "obj.get_interface().name, version,")!;
-					printi(out, " ((%s*)obj).id", obj_type)!;
+					printi(out, "iface.name, version,")!;
+					printi(out, " ((WcbProxy*)new).get_id()")!;
 				}
 				else
 				{
-					printi(out, "_%s.base.id", arg.name)!;
+					printi(out, "new.get_id()")!;
 				}
 				continue;
 			}
@@ -587,18 +617,11 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 			printn(out, "self.base.destroy()!;")!;
 		}
 
-		tablevel--;
-		printn(out, "}")!;
-		printn(out, "")!;
-	}
+		if (constructor != null)
+		{
+			printn(out, "return new;")!;
+		}
 
-	if (!has_destroy)
-	{
-		// Implicitly add a destroy func (e.g. for wl_registry)
-		printn(out, "fn void? %s.destroy(&self)", iface_type)!;
-		printn(out, "{")!;
-		tablevel++;
-		printn(out, "self.base.destroy()!;")!;
 		tablevel--;
 		printn(out, "}")!;
 		printn(out, "")!;

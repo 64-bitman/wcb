@@ -77,7 +77,7 @@ fn void test_basic() @test => @pool()
 	test::eq(msg.get_word()!!, (WcbWord)12);
 
 	bool is_null = false;
-	String str = msg.get_string(&is_null)!!;
+	String str   = msg.get_string(&is_null)!!;
 	test::eq(str, "hello");
 	// Should aligned to word size. This doesn't really work because it we don't
 	// control what memory address the string gets, but oh well.
@@ -165,7 +165,6 @@ fn void test_invalid() @test => @pool()
 
 	bool is_null = false;
 	test::@error(msg.get_string(&is_null), connection::INVALID_STRING);
-
 }
 
 // Test fd args

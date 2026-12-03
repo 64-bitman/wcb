@@ -209,10 +209,17 @@ fn sz? WcbDisplay.dispatch(&self, sz max_events = 0)
 }
 
 <*
+
+*>
+fn void? WcbDisplay.roundtrip(&self)
+{
+}
+
+<*
  Create a proxy from the parent/factory proxy using the interface. If version is
  not provided, the version of the parent is used.
 *>
-fn WcbProxy*? create_proxy(
+fn any? create_proxy(
 	WcbProxy* parent,
 	WcbInterface* iface,
 	WcbVersion version = 0
@@ -229,11 +236,12 @@ fn WcbProxy*? create_proxy(
 	proxy.version = version == 0 ? parent.version : version;
 	proxy.display - parent.display;
 
-	return proxy;
+	return any_make(proxy, iface.type);
 }
 
-fn void? WcbProxy.destroy(&self)
+fn void? WcbProxy.destroy(&self) @inline
 {
+	assert(self.id != 1); // Can't destroy display normally
 	defer alloc::free(self.display.allocator, self);
 	self.display.objects.remove(self.id)!;
 }
@@ -241,4 +249,19 @@ fn void? WcbProxy.destroy(&self)
 macro void? WcbProxy.marshal(&self, WcbHalfWord opcode, ...)
 {
 	self.display.ct.write(self.id, opcode, ...$vaarg)!;
+}
+
+fn WcbId WcbProxy.get_id(&self) @inline
+{
+	return self.id;
+}
+
+fn WcbId WcbProxy.get_version(&self) @inline
+{
+	return self.version;
+}
+
+fn WcbDisplay* WcbProxy.get_display(&self) @inline
+{
+	return self.display;
 }
