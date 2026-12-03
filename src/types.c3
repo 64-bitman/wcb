@@ -28,7 +28,7 @@ union WcbArg
 	WcbFixed f;
 	String s;
 	void* o;
-	void* n;
+	WcbId n;
 	char[] a;
 	Fd h;
 }
@@ -68,4 +68,10 @@ struct WcbInterface
 
 	WcbMessageDesc[] events;
 	WcbMessageDesc[] requests;
+}
+
+interface WcbObject
+{
+	fn bool? dispatch(WcbHalfWord opcode, WcbArg[] args);
+	fn WcbInterface* get_interface();
 }

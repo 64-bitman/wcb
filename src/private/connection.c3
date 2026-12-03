@@ -1,6 +1,7 @@
 module wcb::connection @private;
 
 import wcb;
+import wcb::table @public;
 import wcb::array @public;
 import libc;
 
@@ -10,7 +11,8 @@ excuse
 	MESSAGE_TOO_BIG,
 	MESSAGE_TOO_SHORT,
 	INVALID_STRING,
-	EXPECTED_FD
+	EXPECTED_FD,
+	NULL_ARG_NOT_EXPECTED
 }
 
 // None of the methods should block (except "poll()")
@@ -166,14 +168,19 @@ fn char[]? WcbMessage.get_array(&self) @inline
 }
 
 <*
- Consume a string from the message and return it. Checks if string is valid. An
- empty slice is returned if arg is null.
+ Consume a string from the message and return it. Checks if string is valid.
 *>
-fn String? WcbMessage.get_string(&self) @inline
+fn String? WcbMessage.get_string(&self, bool* is_null) @inline
 {
 	char[] bytes = self.get_array()!;
 
-	if (bytes == { }) return { };
+	any test;
+
+	if (bytes == { })
+	{
+		*is_null = true;
+		return { };
+	}
 
 	// String must be NUL terminated, but not have any interior
 	// NUL bytes.
@@ -195,6 +202,43 @@ fn Fd? WcbMessage.get_fd(&self) @inline
 	if (ptr == null) return EXPECTED_FD~;
 
 	return *ptr;
+}
+
+<*
+ Unmarshal the message arguments into "args", using the message description.
+ Returns slice containing parsed arguments.
+*>
+fn WcbArg[]? WcbMessage.unmarshal(&self, WcbMessageDesc* desc, WcbArg[] args)
+{
+	if (desc.signature.len > args.len)
+	{
+		unreachable("Message %s has too many arguments!", desc.name);
+	}
+
+	foreach (arg_idx, WcbArgSignature sig : desc.signature)
+	{
+		switch (sig.type)
+		{
+			case INT:
+			case UINT:
+			case FIXED:
+				args[arg_idx].u = self.get_word()!;
+			case STRING:
+				bool is_null = false;
+				args[arg_idx].s = self.get_string(&is_null)!;
+
+				if (is_null && !sig.nullable) return NULL_ARG_NOT_EXPECTED~;
+			case ARRAY:
+				args[arg_idx].a = self.get_array()!;
+			case OBJECT:
+			case NEW_ID:
+				args[arg_idx].n = self.get_word()!;
+			case FD:
+				args[arg_idx].h = self.get_fd()!;
+		}
+	}
+
+	return args[:desc.signature.len];
 }
 
 macro void? write_words(WcbConnection* ct, WcbWord[] word) @local

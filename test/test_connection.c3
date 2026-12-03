@@ -76,13 +76,14 @@ fn void test_basic() @test => @pool()
 
 	test::eq(msg.get_word()!!, (WcbWord)12);
 
-	String str = msg.get_string()!!;
+	bool is_null = false;
+	String str = msg.get_string(&is_null)!!;
 	test::eq(str, "hello");
 	// Should aligned to word size. This doesn't really work because it we don't
 	// control what memory address the string gets, but oh well.
 	test::@check(mem::ptr_is_aligned(str.ptr, WcbWord::alignment));
 
-	test::@error(msg.get_string(), connection::MESSAGE_TOO_SHORT);
+	test::@error(msg.get_string(&is_null), connection::MESSAGE_TOO_SHORT);
 
 	test::@check(!ct.get_message(&msg)!!);
 }
@@ -139,9 +140,13 @@ fn void test_strings() @test => @pool()
 
 	test::@check(ct.get_message(&msg)!!);
 
-	test::eq(msg.get_string()!!, "hel");
-	test::eq(msg.get_string()!!, (String) { });
-	test::eq(msg.get_string()!!, (String) { });
+	bool is_null = false;
+
+	test::eq(msg.get_string(&is_null)!!, "hel");
+	test::eq(msg.get_string(&is_null)!!, (String) { });
+	test::@check(is_null);
+	test::eq(msg.get_string(&is_null)!!, (String) { });
+	test::@check(is_null);
 }
 
 // Test invalid strings/arrays
@@ -158,7 +163,9 @@ fn void test_invalid() @test => @pool()
 
 	test::@check(ct.get_message(&msg)!!);
 
-	test::@error(msg.get_string(), connection::INVALID_STRING);
+	bool is_null = false;
+	test::@error(msg.get_string(&is_null), connection::INVALID_STRING);
+
 }
 
 // Test fd args
