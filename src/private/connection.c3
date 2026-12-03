@@ -437,3 +437,11 @@ fn sz? WcbConnection.flush(&self)
 
 	return w;
 }
+
+<*
+ Return number of bytes pending in the output buffer
+*>
+fn sz WcbConnection.pending_output(&self)
+{
+	return self.out.len();
+}

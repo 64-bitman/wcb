@@ -38,6 +38,21 @@ fn void WcbDisplay.destroy(&self)
 }
 
 <*
+ Flush all requests from the display to the compositor. This does not block.
+
+ @return "If all pending requests were flushed"
+*>
+fn bool? WcbDisplay.flush(&self)
+{
+	while (true)
+	{
+		sz w = self.ct.flush()!;
+		if (w == 0) break;
+	}
+	return self.ct.pending_output() == 0;
+}
+
+<*
  Create proxies for all new_id arguments and update the argument list.
 *>
 fn void? create_proxies(
@@ -75,7 +90,10 @@ fn void? create_proxies(
 }
 
 <*
+ Dispatch pending events on the socket without blocking.
 
+ @param max : "Optional maximum number of events to dispatch"
+ @return "Number of events dispatched"
 *>
 fn sz? WcbDisplay.dispatch_pending(&self, sz max = 0)
 {
@@ -137,4 +155,39 @@ fn sz? WcbDisplay.dispatch_pending(&self, sz max = 0)
 	}
 
 	return n_dispatched;
+}
+
+<*
+ Create a proxy from the parent/factory proxy using the interface. If version is
+ not provided, the version of the parent is used.
+*>
+fn WcbProxy*? create_proxy(
+	WcbProxy* parent,
+	WcbInterface* iface,
+	WcbVersion version = 0
+)
+{
+	WcbProxy* proxy = alloc::malloc_try(
+		parent.display.allocator,
+		iface.type.size
+	)!;
+	defer catch alloc::free(parent.display.allocator, proxy);
+
+	any obj = any_make(proxy, iface.type);
+	proxy.id = parent.display.objects.insert(obj)!;
+	proxy.version = version == 0 ? parent.version : version;
+	proxy.display - parent.display;
+
+	return proxy;
+}
+
+fn void? WcbProxy.destroy(&self)
+{
+	defer alloc::free(self.display.allocator, self);
+	self.display.objects.remove(self.id)!;
+}
+
+macro void? WcbProxy.marshal(&self, WcbHalfWord opcode, ...)
+{
+	self.display.ct.write(self.id, opcode, ...$vaarg)!;
 }
