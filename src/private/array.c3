@@ -1,8 +1,8 @@
-module wcb::array <Type, LenType> @private;
+module wcb::array <Type, LenType, ALIGNMENT> @private;
 
 struct Array
 {
-	Type* data;
+	Type* data @align(ALIGNMENT == 0 ? Type::alignment : ALIGNMENT);
 	LenType length;
 	LenType size;
 	Allocator allocator;
@@ -16,7 +16,7 @@ fn void Array.init(&self, Allocator allocator) @inline
 	self.allocator = allocator;
 }
 
-fn void Array.uninit(&self) @inline
+fn void Array.release(&self) @inline
 {
 	alloc::free(self.allocator, self.data);
 }
@@ -44,11 +44,28 @@ fn void? Array.grow(&self, LenType n) @inline
 	self.size = (LenType)new_size;
 }
 
+fn void? Array.append(&self, Type val) @inline
+{
+	self.grow(1)!;
+	self.data[self.increment(1)] = val;
+}
+
+fn void? Array.concat(&self, Type[] arr) @inline
+{
+	self.grow(arr.len)!;
+	mem::copy(self.data + self.increment(arr.len), arr.ptr, arr.len);
+}
+
 fn LenType Array.increment(&self, LenType n = 1) @inline
 {
 	LenType old = self.length;
 	self.length += n;
 	return old;
+}
+
+fn void Array.decrement(&self, LenType n = 1) @inline
+{
+	self.length -= n;
 }
 
 fn LenType Array.len(&self) @operator(len) @inline
@@ -71,6 +88,11 @@ fn void Array.set(&self, LenType index, Type value) @operator([]=) @inline
 	self.data[index] = value;
 }
 
+fn Type[] Array.slice_view(&self) @inline
+{
+	return self.data[:self.len()];
+}
+
 struct Buffer
 {
 	inline Array array;
@@ -83,25 +105,29 @@ fn void Buffer.init(&self, Allocator allocator) @inline
 	self.offset = 0;
 }
 
-fn void Buffer.uninit(&self)
+fn void Buffer.release(&self)
 {
-	self.array.uninit();
+	self.array.release();
 }
 
 fn Type[]? Buffer.array_view(&self, LenType size)
 {
 	if (catch err = self.array.grow(size)) return err~;
 
-	LenType len = self.array.size - self.offset;
-
-	return self.array.data[self.offset:len];
+	return self.array.data[self.offset:size];
 }
 
 fn Type* Buffer.peek_data(&self, LenType len)
 {
-	if (len > self.array.len() - self.offset) return null;
+	if (len > self.array.len()) return null;
 
 	return self.array.get_ref(self.offset);
+}
+
+fn void Buffer.advance(&self, LenType len)
+{
+	self.offset += len;
+	self.array.decrement(len);
 }
 
 fn Type* Buffer.get_data(&self, LenType len)
@@ -110,7 +136,7 @@ fn Type* Buffer.get_data(&self, LenType len)
 
 	if (data == null) return null;
 
-	self.offset += len;
+	self.advance(len);
 	return data;
 }
 

@@ -1,6 +1,6 @@
 module wcb::table @private;
 
-import wcb @public;
+import wcb;
 import wcb::array @public;
 
 excuse
@@ -11,15 +11,21 @@ excuse
 }
 
 // Maximum number of objects per entity
-const uint MAX_OBJECTS = 0x00f00000;
+const uint MAX_OBJECTS @local = 0x00f00000;
 
-union WcbTableSlot @local
+struct WcbTableSlot @local
 {
-	// Bit 0 is 1 if slot is unoccupied, Bit 1 is a boolean flag (only used if
-	// bit 0 is 0).
-	void* ptr;
-	uptr next_free;
+	any ptr;
+	bitstruct info : uint
+	{
+		uint next_free : 0..29;
+		bool flag : 30;
+		bool is_free : 31;
+	}
 }
+
+alias SlotArray @local = Array{WcbTableSlot, uint, 0};
+alias PeerArray @local = Array{any, uint, 0};
 
 struct WcbTable
 {
@@ -27,26 +33,11 @@ struct WcbTable
 	WcbEntity entity;
 
 	// Objects allocated by us
-	Array{WcbTableSlot, uint} slots;
+	SlotArray slots;
 	// Objects allocated by the peer.
-	Array{void*, uint} peer_objects;
+	PeerArray peer_objects;
 
 	uint next_free; // Next free slot in "slots"
-}
-
-macro bool WcbTableSlot.is_free(&self)
-{
-	return (bool)(self.next_free & 1);
-}
-
-macro bool WcbTableSlot.get_flag(&self)
-{
-	return (bool)(self.next_free & 2);
-}
-
-macro void* WcbTableSlot.get_data(&self)
-{
-	return (void*)(self.next_free & ~((uptr)3));
 }
 
 fn void WcbTable.init(&self, WcbEntity entity, Allocator allocator)
@@ -61,19 +52,19 @@ fn void WcbTable.init(&self, WcbEntity entity, Allocator allocator)
 
 fn void WcbTable.uninit(&self)
 {
-	self.slots.uninit();
-	self.peer_objects.uninit();
+	self.slots.release();
+	self.peer_objects.release();
 }
 
 <*
- @param [&own] obj : "Object to insert"
+ @param ptr : "Any to insert"
  @return "Newly allocated id for object"
- @return? OBJECT_LIMIT_REACHED, Array{WcbTableSlot, uint}.grow!
+ @return? OBJECT_LIMIT_REACHED, SlotArray.grow!
 *>
-fn WcbId? WcbTable.insert(&self, void* obj)
+fn WcbId? WcbTable.insert(&self, any ptr)
 {
 	uint base = self.entity.base_id;
-	uint i    = self.next_free >> 1;
+	uint i    = self.next_free;
 	bool full = i == self.slots.len();
 
 	if (full && self.slots.len() >= MAX_OBJECTS)
@@ -89,18 +80,19 @@ fn WcbId? WcbTable.insert(&self, void* obj)
 		self.slots.grow(1)!;
 		slot = &self.slots[self.slots.increment()];
 
-		self.next_free = self.slots.len() << 1;
+		self.next_free = self.slots.len();
 	}
 	else
 	{
 		// Reuse slot
 		slot = &self.slots[i];
-		assert(slot.is_free());
+		assert(slot.info.is_free);
 
-		self.next_free = (uint)slot.next_free;
+		self.next_free = slot.info.next_free;
 	}
 
-	slot.ptr = obj;
+	slot.ptr = ptr;
+	slot.info.is_free = false;
 
 	return base + i;
 }
@@ -161,10 +153,10 @@ fn WcbEntity? id_is_valid(
 
 <*
  @param id : "Id of object"
- @param [&own] obj : "Peer created object"
- @return? INVALID_OBJECT_ID, Array{void*, uint}.grow!
+ @param ptr : "Peer created object"
+ @return? INVALID_OBJECT_ID, PeerArray.grow!
 *>
-fn void? WcbTable.insert_peer(&self, WcbId id, void* obj)
+fn void? WcbTable.insert_peer(&self, WcbId id, any ptr)
 {
 	WcbEntity id_entity = id_is_valid(id, self.entity, self, true)!;
 
@@ -182,7 +174,7 @@ fn void? WcbTable.insert_peer(&self, WcbId id, void* obj)
 		return INVALID_OBJECT_ID~;
 	}
 
-	self.peer_objects[i] = obj;
+	self.peer_objects[i] = ptr;
 }
 
 <*
@@ -201,19 +193,20 @@ fn void? WcbTable.remove(&self, WcbId id)
 
 		slot = &self.slots[i];
 
-		if (slot.is_free())
+		if (slot.info.is_free)
 		{
 			// Slot is empty
 			return;
 		}
 
-		slot.next_free = (uptr)((self.next_free << 1) | 0x1);
-		self.next_free = i << 1;
+		slot.info.next_free = self.next_free;
+		slot.info.is_free = true;
+		self.next_free = i;
 	}
 	else
 	{
 		// Id was created by peer
-		void** ptr = &self.peer_objects[i];
+		any* ptr = &self.peer_objects[i];
 
 		*ptr = null;
 	}
@@ -224,7 +217,7 @@ fn void? WcbTable.remove(&self, WcbId id)
  @param [out] flag : "Boolean flag associated with object"
  @return? INVALID_OBJECT_ID
 *>
-fn void*? WcbTable.lookup(&self, WcbId id, bool* flag = null)
+fn any? WcbTable.lookup(&self, WcbId id, bool* flag = null)
 {
 	WcbEntity id_entity = id_is_valid(id, self.entity, self)!;
 	uint i              = id - id_entity.base_id;
@@ -233,10 +226,10 @@ fn void*? WcbTable.lookup(&self, WcbId id, bool* flag = null)
 	{
 		WcbTableSlot* slot = &self.slots[i];
 
-		if (slot.is_free()) return null;
+		if (slot.info.is_free) return null;
 
-		if (flag != null) *flag = slot.get_flag();
-		return slot.get_data();
+		if (flag != null) *flag = slot.info.flag;
+		return slot.ptr;
 	}
 	else
 	{
@@ -251,7 +244,7 @@ fn void*? WcbTable.lookup(&self, WcbId id, bool* flag = null)
  @param flag : "Boolean flag to set"
  @return? INVALID_OBJECT_ID, OBJECT_DOES_NOT_EXIST
 *>
-fn void? WcbTable.replace(&self, WcbId id, void* ptr, bool flag)
+fn void? WcbTable.replace(&self, WcbId id, any ptr, bool flag)
 {
 	WcbEntity id_entity = id_is_valid(id, self.entity, self)!;
 	uint i              = id - id_entity.base_id;
@@ -261,19 +254,20 @@ fn void? WcbTable.replace(&self, WcbId id, void* ptr, bool flag)
 	WcbTableSlot* slot = &self.slots[i];
 
 	// Slot should be occupied
-	if (slot.is_free()) return OBJECT_DOES_NOT_EXIST~;
+	if (slot.info.is_free) return OBJECT_DOES_NOT_EXIST~;
 
 	slot.ptr = ptr;
-	slot.next_free |= (uptr)((uint)flag & 1) << 1;
+	slot.info.flag = flag;
+	slot.info.is_free = false;
 }
 
-macro void WcbTable.@iter(&self; @body(void* ptr, bool flag))
+macro void WcbTable.@iter(&self; @body(any ptr, bool flag))
 {
 	foreach (&slot : self.slots)
 	{
-		if (slot.is_free()) continue;
+		if (slot.info.is_free) continue;
 
-		@body(slot.get_data(), slot.get_flag());
+		@body(slot.ptr, slot.info.flag);
 	}
 
 	foreach (obj : self.peer_objects)

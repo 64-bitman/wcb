@@ -1,6 +1,7 @@
 module wcb::test::table @test;
 
-import wcb @public;
+import wcb;
+import wcb::table @public;
 
 struct TestObject @local
 {
@@ -19,17 +20,17 @@ fn void test_host()
 	WcbId id1, id2;
 
 	id1 = table.insert(&obj1)!!;
-	test::eq(table.lookup(id1)!!, &obj1);
+	test::eq((TestObject*)table.lookup(id1)!!, &obj1);
 
 	id2 = table.insert(&obj2)!!;
-	test::eq(table.lookup(id2)!!, &obj2);
+	test::eq((TestObject*)table.lookup(id2)!!, &obj2);
 
 	// Remove object
 	table.remove(id1)!!;
-	test::eq(table.lookup(id1)!!, null);
+	test::eq((TestObject*)table.lookup(id1)!!, null);
 
 	table.remove(id1)!!; // No-op
-	test::eq(table.lookup(id2)!!, &obj2);
+	test::eq((TestObject*)table.lookup(id2)!!, &obj2);
 
 	// Invalid ids
 	test::@error(table.remove(100), table::INVALID_OBJECT_ID);
@@ -51,10 +52,10 @@ fn void test_peer()
 	invalid_obj.id = WcbEntity.SERVER.base_id + 100;
 
 	table.insert_peer(obj1.id, &obj1)!!;
-	test::eq(table.lookup(obj1.id)!!, &obj1);
+	test::eq((TestObject*)table.lookup(obj1.id)!!, &obj1);
 	table.insert_peer(obj2.id, &obj2)!!;
-	test::eq(table.lookup(obj1.id)!!, &obj1);
-	test::eq(table.lookup(obj2.id)!!, &obj2);
+	test::eq((TestObject*)table.lookup(obj1.id)!!, &obj1);
+	test::eq((TestObject*)table.lookup(obj2.id)!!, &obj2);
 
 	test::@error(table.insert_peer(obj1.id, &obj2), table::INVALID_OBJECT_ID);
 	test::@error(table.insert_peer(obj2.id, &obj2), table::INVALID_OBJECT_ID);

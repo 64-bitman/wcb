@@ -1,0 +1,113 @@
+module wcb::test::connection;
+
+import wcb;
+import wcb::connection @public;
+import std::io;
+import std::collections::ringbuffer;
+import std::core::test;
+import libc;
+
+struct TestSocket (WcbSocket) @local
+{
+	ByteBuffer buf;
+	RingBuffer{Fd, 128} fds;
+}
+
+fn void TestSocket.init(&self)
+{
+	self.buf.init(tmem, 4096);
+	self.fds.init();
+}
+
+fn void TestSocket.release(&self) @dynamic
+{
+	self.buf.free();
+}
+
+fn sz? TestSocket.read(&self, char[] buf, Fd[] fds, sz* fds_read) @dynamic
+{
+	*fds_read = self.fds.pop_first_into(fds).len;
+	return self.buf.read(buf)!!;
+}
+
+fn sz? TestSocket.write(&self, char[] buf, Fd[] fds, sz* fds_written) @dynamic
+{
+	self.fds.push_all(fds);
+	*fds_written = fds.len;
+	return self.buf.write(buf)!!;
+}
+
+fn void TestSocket.close(&self, Fd fd) @dynamic @unused
+{
+}
+
+fn Fd? TestSocket.dup(&self, Fd fd) @dynamic
+{
+	return fd;
+}
+
+TestSocket socket;
+WcbConnection ct;
+
+fn void setup()
+{
+	socket.init();
+	ct.init(tmem, &socket);
+}
+
+fn void teardown()
+{
+	ct.release();
+}
+
+fn void test_basic() @test => @pool()
+{
+	test::@setup(&setup, &teardown);
+
+	ct.write(1, 0, WcbArgType.INT, WcbArgType.STRING, 12, "hello")!!;
+	ct.flush()!!;
+
+	WcbMessage msg;
+
+	test::@check(ct.get_message(&msg)!!);
+
+	test::eq(msg.obj_id, (WcbId)1);
+	test::eq(msg.opcode, (WcbHalfWord)0);
+
+	test::eq(msg.get_word()!!, (WcbWord)12);
+	test::eq(msg.get_string()!!, "hello");
+	test::@error(msg.get_string(), connection::MESSAGE_TOO_SHORT);
+
+	test::@check(!ct.get_message(&msg)!!);
+}
+
+// Test sending multiple messages
+fn void test_multiple() @test => @pool()
+{
+	test::@setup(&setup, &teardown);
+
+	ct.write(1, 0, WcbArgType.INT, WcbArgType.INT, 99, 100)!!;
+	ct.write(1, 0, WcbArgType.INT, WcbArgType.INT, 101, 102)!!;
+	ct.write(1, 0, WcbArgType.INT, WcbArgType.INT, 103, 104)!!;
+	ct.flush()!!;
+
+	WcbMessage msg1;
+	WcbMessage msg2;
+	WcbMessage msg3;
+
+	test::@check(ct.get_message(&msg1)!!);
+	test::@check(ct.get_message(&msg2)!!);
+	test::@check(ct.get_message(&msg3)!!);
+
+	WcbMessage*[] msgs = {&msg1, &msg2, &msg3};
+	WcbWord i = 99;
+
+	foreach (msg : msgs)
+	{
+		test::eq(msg.obj_id, (WcbId)1);
+		test::eq(msg.opcode, (WcbHalfWord)0);
+
+		test::eq(msg.get_word()!!, i++);
+		test::eq(msg.get_word()!!, i++);
+	}
+}
