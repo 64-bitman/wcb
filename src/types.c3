@@ -27,7 +27,7 @@ union WcbArg
 	uint u;
 	WcbFixed f;
 	String s;
-	void* o;
+	any o;
 	WcbId n;
 	char[] a;
 	Fd h;

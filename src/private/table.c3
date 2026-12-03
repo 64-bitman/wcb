@@ -50,7 +50,7 @@ fn void WcbTable.init(&self, WcbEntity entity, Allocator allocator)
 	self.next_free = 0; // Bottom two bits is unused
 }
 
-fn void WcbTable.uninit(&self)
+fn void WcbTable.release(&self)
 {
 	self.slots.release();
 	self.peer_objects.release();

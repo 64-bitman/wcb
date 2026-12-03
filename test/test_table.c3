@@ -14,7 +14,7 @@ fn void test_host()
 	WcbTable table;
 
 	table.init(CLIENT, mem);
-	defer table.uninit();
+	defer table.release();
 
 	TestObject obj1, obj2;
 	WcbId id1, id2;
@@ -43,7 +43,7 @@ fn void test_peer()
 	WcbTable table;
 
 	table.init(CLIENT, mem);
-	defer table.uninit();
+	defer table.release();
 
 	TestObject obj1, obj2, invalid_obj;
 
