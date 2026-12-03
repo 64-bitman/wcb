@@ -18,8 +18,7 @@ struct WcbTableSlot @local
 	any ptr;
 	bitstruct info : uint
 	{
-		uint next_free : 0..29;
-		bool flag : 30;
+		uint next_free : 0..30;
 		bool is_free : 31;
 	}
 }
@@ -214,10 +213,9 @@ fn void? WcbTable.remove(&self, WcbId id)
 
 <*
  @param id : "Object id to lookup"
- @param [out] flag : "Boolean flag associated with object"
  @return? INVALID_OBJECT_ID
 *>
-fn any? WcbTable.lookup(&self, WcbId id, bool* flag = null)
+fn any? WcbTable.lookup(&self, WcbId id)
 {
 	WcbEntity id_entity = id_is_valid(id, self.entity, self)!;
 	uint i              = id - id_entity.base_id;
@@ -228,12 +226,10 @@ fn any? WcbTable.lookup(&self, WcbId id, bool* flag = null)
 
 		if (slot.info.is_free) return null;
 
-		if (flag != null) *flag = slot.info.flag;
 		return slot.ptr;
 	}
 	else
 	{
-		if (flag != null) *flag = false;
 		return self.peer_objects[i];
 	}
 }
@@ -241,10 +237,9 @@ fn any? WcbTable.lookup(&self, WcbId id, bool* flag = null)
 <*
  @param id : "Object to replace"
  @param [&own] ptr : "Pointer to replace with"
- @param flag : "Boolean flag to set"
  @return? INVALID_OBJECT_ID, OBJECT_DOES_NOT_EXIST
 *>
-fn void? WcbTable.replace(&self, WcbId id, any ptr, bool flag)
+fn void? WcbTable.replace(&self, WcbId id, any ptr)
 {
 	WcbEntity id_entity = id_is_valid(id, self.entity, self)!;
 	uint i              = id - id_entity.base_id;
@@ -257,7 +252,6 @@ fn void? WcbTable.replace(&self, WcbId id, any ptr, bool flag)
 	if (slot.info.is_free) return OBJECT_DOES_NOT_EXIST~;
 
 	slot.ptr = ptr;
-	slot.info.flag = flag;
 	slot.info.is_free = false;
 }
 
