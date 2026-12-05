@@ -182,3 +182,56 @@ fn void test_fd() @test => @pool()
 	test::eq(msg.get_fd()!!, 200);
 	test::@error(msg.get_fd(), connection::EXPECTED_FD);
 }
+
+fn void test_unmarshal() @test => @pool()
+{
+	WcbMessageDesc desc = {
+		.name = "test",
+		.n_fd_args = 0,
+		.since = 1,
+		.signature = {
+			{ .type = INT },
+			{ .type = STRING, .nullable = false }
+		},
+		.arg_interfaces = { null, null }
+	};
+
+	test::@setup(&setup, &teardown);
+
+	ct.write(1, 0, WcbArgType.INT, WcbArgType.STRING, 12, "Hello")!!;
+	ct.flush()!!;
+
+	WcbMessage msg;
+	WcbArg[20] args_base;
+	WcbArg[] args;
+
+	test::@check(ct.get_message(&msg)!!);
+	args = msg.unmarshal(&desc, args_base[..])!!;
+
+	test::eq(args.len, 2);
+	test::eq(args[0].i, 12);
+	test::eq(args[1].s, "Hello");
+
+	// Invalid
+	ct.write(1, 0, WcbArgType.INT, WcbArgType.STRING, 11, { })!!;
+	ct.flush()!!;
+
+	test::@check(ct.get_message(&msg)!!);
+	test::@error(
+		msg.unmarshal(&desc, args_base[..]),
+		connection::NULL_ARG_NOT_EXPECTED
+	);
+
+	// Connection is left in undefined state, must reset
+	teardown();
+	setup();
+
+	// Should be OK
+	ct.write(1, 0, WcbArgType.INT, WcbArgType.STRING, 13, "")!!;
+	ct.flush()!!;
+
+	test::@check(ct.get_message(&msg)!!);
+	args = msg.unmarshal(&desc, args_base[..])!!;
+	test::eq(args[0].i, 13);
+	test::eq(args[1].s, "");
+}

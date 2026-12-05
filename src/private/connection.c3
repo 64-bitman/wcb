@@ -171,6 +171,8 @@ fn char[]? WcbMessage.get_array(&self) @inline
 
 <*
  Consume a string from the message and return it. Checks if string is valid.
+
+ @param [&out] is_null : "If string was received as null"
 *>
 fn String? WcbMessage.get_string(&self, bool* is_null) @inline
 {
