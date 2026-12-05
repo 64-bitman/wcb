@@ -106,6 +106,9 @@ fn void? print_types(OutStream out, WaylandInterface* iface) @local
 	printn(out, "}")!;
 	printn(out, "")!;
 
+	printn(out, "typedef %sId = inline WcbId;", iface_type)!;
+	printn(out, "")!;
+
 	if (methods.len > 0)
 	{
 		// Print opcode enums (not for incoming messages)
@@ -161,6 +164,7 @@ fn void? print_types(OutStream out, WaylandInterface* iface) @local
 						break;
 					}
 					printi(out, "%s* _%s", get_type(arg.iface), arg.name)!;
+					break;
 				case "new_id":
 					if (arg.iface == "")
 					{
@@ -168,10 +172,7 @@ fn void? print_types(OutStream out, WaylandInterface* iface) @local
 						printi(out, "String iface, WcbVersion version")!;
 						break;
 					}
-					else
-					{
-						printi(out, "%s* _%s", get_type(arg.iface), arg.name)!;
-					}
+					printi(out, "%sId _%s", get_type(arg.iface), arg.name)!;
 			}
 		}
 
@@ -299,8 +300,7 @@ fn void? print_interface_struct(OutStream out, WaylandInterface* iface) @local
 	tablevel++;
 	print_messages(out, iface.requests)!;
 	tablevel--;
-	printn(out, "},")!;
-	printn(out, ".type = %s::typeid", iface_type)!;
+	printn(out, "}")!;
 
 	tablevel--;
 	printn(out, "};")!;
@@ -334,7 +334,12 @@ fn void? print_dispatch(OutStream out, WaylandInterface* iface) @local
 	)!;
 
 
-	printn(out, "if (impl == null) return false;")!;
+	printn(out, "if (impl == null)")!;
+	printn(out, "{")!;
+	tablevel++;
+	printn(out, "return false;")!;
+	tablevel--;
+	printn(out, "}")!;
 
 	printn(out, "switch (opcode)")!;
 	printn(out, "{")!;
@@ -396,7 +401,7 @@ fn void? print_dispatch(OutStream out, WaylandInterface* iface) @local
 					}
 					printi(
 						out,
-						"(%s*)args[%d].o",
+						"(%sId)args[%d].n",
 						get_type(arg.iface),
 						arg_idx
 					)!;
@@ -439,6 +444,23 @@ fn void? print_get_interface(OutStream out, WaylandInterface* iface) @local
 	printn(out, "")!;
 }
 
+fn void? print_instantiate(OutStream out, WaylandInterface* iface) @local
+{
+	printn(
+		out,
+		"fn void? %s.instantiate(&self, WcbProxy* parent, %sId id) @inline",
+		iface_type,
+		iface_type
+	)!;
+	printn(out, "{")!;
+	tablevel++;
+	printn(out, "%s::instantiate(parent, self, id)!;", entity)!;
+	if (msgs.len > 0) printn(out, "self.impl = null;")!;
+	tablevel--;
+	printn(out, "}")!;
+	printn(out, "")!;
+}
+
 fn void? print_set_impl(OutStream out, WaylandInterface* iface) @local
 {
 	if (msgs.len == 0) return;
@@ -457,50 +479,49 @@ fn void? print_set_impl(OutStream out, WaylandInterface* iface) @local
 	printn(out, "")!;
 }
 
+// Only used on server side
+fn void? print_create(OutStream out, WaylandInterface* iface) @local
+{
+	if (client) return;
+
+	printn(
+		out,
+		"fn void? %s.create(&self, WcbClient* client, WcbVersion version)",
+		iface_type
+	)!;
+	printn(out, "{")!;
+	tablevel++;
+	printn(
+		out,
+		"((%s*)self).create(client, &%s_INTERFACE, %sImpl::typeid, version)!;",
+		obj_type,
+		iface_upper,
+		iface_type
+	)!;
+	tablevel--;
+	printn(out, "}")!;
+	printn(out, "")!;
+}
+
 fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 {
+	bool has_destroy = false;
+
 	// TODO: add contracts (such as checking if interface implementor type is a
 	// WcbProxy)
 	foreach (&method : methods)
 	{
-		WaylandArg* constructor = null;
+		print(out, "fn void? %s.%s(&self", iface_type, method.name)!;
+
 		bool is_registry_bind   = false;
+		WaylandArg* constructor = null;
+		bool is_destructor      = method.type == "destructor";
 
-		// Check if method is a constructor
-		foreach (&arg : method.args)
-		{
-			if (arg.type == "new_id")
-			{
-				if (arg.iface == "") is_registry_bind = true;
-				constructor = arg;
-				break;
-			}
-		}
-
-		print(out, "fn ")!;
-		if (constructor != null)
-		{
-			if (is_registry_bind)
-			{
-				printi(out, "any?")!;
-			}
-			else
-			{
-				printi(out, "%s*?", get_type(constructor.iface))!;
-			}
-		}
-		else
-		{
-			printi(out, "void?")!;
-		}
-		printi(out, " %s.%s(&self", iface_type, method.name)!;
-
-		bool is_destructor = method.type == "destructor";
+		if (is_destructor) has_destroy = true;
 
 		// Print parameters
 		foreach (&arg : method.args)
 		{
-			if (arg.type == "new_id" && !is_registry_bind) continue;
 			printi(out, ", ")!;
 			switch (arg.type)
 			{
@@ -525,8 +546,15 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 					}
 					printi(out, "%s* _%s", get_type(arg.iface), arg.name)!;
 				case "new_id":
-					// Special case for wl_registry.bind
-					printi(out, "WcbInterface* iface, WcbVersion version")!;
+					constructor = arg;
+					if (arg.iface == "")
+					{
+						// Special case for wl_registry.bind
+						printi(out, "any obj, WcbVersion version")!;
+						is_registry_bind = true;
+						break;
+					}
+					printi(out, "%s* _%s", get_type(arg.iface), arg.name)!;
 			}
 		}
 
@@ -538,27 +566,27 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 		{
 			if (is_registry_bind)
 			{
-				print(out, "any new = client::create_proxy(self, ")!;
-				printni(out, "iface, version)!;")!;
+				printn(
+					out,
+					"%s::create(self, obj, version: version)!;",
+					entity
+				)!;
 			}
 			else
 			{
-				String ctype = get_type(constructor.iface);
-				print(
-					out,
-					"%s* new = (%s*)client::create_proxy(self, ",
-					ctype,
-					ctype
-				)!;
-				printni(
-					out,
-					"&%s_INTERFACE)!;",
-					constructor.iface.to_upper_tcopy()
-				)!;
+				print(out, "%s::create(", entity)!;
+				printni(out, "self, _%s)!;", constructor.name)!;
+				if (msgs.len > 0)
+				{
+					// Can't determine if interface needs an implementation from
+					// the name, let the compiler do that for us.
+					printn(out, "$if $defined(_%s.impl):", constructor.name)!;
+					tablevel++;
+					printn(out, "_%s.impl = null;", constructor.name)!;
+					tablevel--;
+					printn(out, "$endif")!;
+				}
 			}
-			// Shouldn't fail. Must cast since we don't want to call the
-			// specific destroy method for the proxy.
-			printn(out, "defer catch ((WcbProxy*)new).destroy()!!;")!;
 		}
 
 		print(
@@ -586,15 +614,18 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 
 			if (arg.type == "new_id")
 			{
-				if (arg.iface == "" && client)
+				if (arg.iface == "")
 				{
 					// wl_registry.bind
-					printi(out, "iface.name, version,")!;
-					printi(out, " ((WcbProxy*)new).get_id()")!;
+					printi(
+						out,
+						"((WcbObject)obj).get_interface().name, version,"
+					)!;
+					printi(out, " ((%s*)obj).id", obj_type)!;
 				}
 				else
 				{
-					printi(out, "new.get_id()")!;
+					printi(out, "_%s.base.id", arg.name)!;
 				}
 				continue;
 			}
@@ -614,14 +645,21 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 
 		if (is_destructor && client)
 		{
-			printn(out, "self.base.destroy(&%s_INTERFACE)!;", iface_upper)!;
+			printn(out, "client::destroy(self)!;")!;
 		}
 
-		if (constructor != null)
-		{
-			printn(out, "return new;")!;
-		}
+		tablevel--;
+		printn(out, "}")!;
+		printn(out, "")!;
+	}
 
+	if (!has_destroy && client)
+	{
+		// Implicitly add a destroy func (e.g. for wl_registry)
+		printn(out, "fn void? %s.destroy(&self)", iface_type)!;
+		printn(out, "{")!;
+		tablevel++;
+		printn(out, "client::destroy(self)!;")!;
 		tablevel--;
 		printn(out, "}")!;
 		printn(out, "")!;
@@ -675,7 +713,9 @@ fn void? generate_code(
 		print_interface_struct(out, iface)!;
 		print_dispatch(out, iface)!;
 		print_get_interface(out, iface)!;
+		print_instantiate(out, iface)!;
 		print_set_impl(out, iface)!;
+		print_create(out, iface)!;
 		print_methods(out, iface)!;
 	}
 }

@@ -92,43 +92,6 @@ fn void? PrivDisplay.delete_id(&self, uint id) @dynamic
 }
 
 <*
- Create proxies for all new_id arguments and update the argument list.
-*>
-fn void? create_proxies(
-	WcbDisplay* display,
-	WcbProxy* parent,
-	WcbMessageDesc* desc,
-	WcbArg[] args
-) @local
-{
-	foreach (arg_idx, WcbArgSignature sig : desc.signature)
-	{
-		if (sig.type != NEW_ID) continue;
-
-		WcbInterface* obj_iface = desc.arg_interfaces[arg_idx];
-
-		WcbProxy* proxy = alloc::malloc_try(
-			display.allocator,
-			obj_iface.type.size
-		)!;
-
-		proxy.id = args[arg_idx].n;
-		proxy.version = parent.version;
-		proxy.display = display;
-
-		any obj = any_make(proxy, obj_iface.type);
-
-		if (catch err = display.objects.insert_peer(proxy.id, obj))
-		{
-			alloc::free(display.allocator, proxy);
-			return err~;
-		}
-
-		args[arg_idx].o = obj;
-	}
-}
-
-<*
  Dispatch pending events on the socket without blocking.
 
  @param max_events : "Optional maximum number of events to dispatch"
@@ -183,7 +146,6 @@ fn sz? WcbDisplay.dispatch_pending(&self, sz max_events = 0)
 		{
 			defer catch connection::discard_arguments(socket, desc, args);
 			connection::lookup_objects(desc, &self.objects, args)!;
-			create_proxies(self, (WcbProxy*)lookup, desc, args)!;
 		}
 
 		// Dispatcher takes ownership of arguments, even if there is an error.
@@ -235,11 +197,16 @@ fn sz? WcbDisplay.dispatch(&self, sz max_events = 0)
 	return self.dispatch_pending(max_events: max_events)!;
 }
 
-typedef WcbCallback (WlCallbackEvents) @local = inline bool;
+struct WcbCallback (WlCallbackEvents) @local
+{
+	inline WlCallback proxy;
+	bool got_done;
+}
 
 fn void? WcbCallback.done(&self, uint data @unused) @dynamic
 {
-	*self = (WcbCallback)true;
+	self.got_done = true;
+	self.destroy()!;
 }
 
 <*
@@ -251,17 +218,16 @@ fn sz? WcbDisplay.roundtrip(&self)
 {
 	if (self.errid != 0) return DISPLAY_ERROR~;
 
-	WcbCallback done = (WcbCallback)false;
+	WcbCallback cb;
 
-	WlCallback* callback = self.display.sync()!;
-
-	callback.set_impl(&done);
+	self.display.sync(&cb)!;
+	cb.set_impl(&cb);
 
 	sz n_dispatched = 0;
 
-	defer catch if (!done) callback.destroy()!!;
+	defer catch if (!cb.got_done) cb.destroy()!!;
 
-	while (self.errid == 0 && !done) n_dispatched += self.dispatch()!;
+	while (self.errid == 0 && !cb.got_done) n_dispatched += self.dispatch()!;
 
 	if (self.errid != 0) return DISPLAY_ERROR~;
 	return n_dispatched;
@@ -271,44 +237,34 @@ fn sz? WcbDisplay.roundtrip(&self)
  Create a proxy from the parent/factory proxy using the interface. If version is
  not provided, the version of the parent is used.
 *>
-fn any? create_proxy(
-	WcbProxy* parent,
-	WcbInterface* iface,
-	WcbVersion version = 0
-)
+fn void? create(WcbProxy* parent, any proxy, WcbVersion version = 0)
 {
-	WcbProxy* proxy = alloc::malloc_try(
-		parent.display.allocator,
-		iface.type.size
-	)!;
-	defer catch alloc::free(parent.display.allocator, proxy);
+	WcbProxy* p = (WcbProxy*)proxy;
 
-	any obj = any_make(proxy, iface.type);
-	proxy.id = parent.display.objects.insert(obj)!;
-	proxy.version = version == 0 ? parent.version : version;
-	proxy.display - parent.display;
-
-	return any_make(proxy, iface.type);
+	p.id = parent.display.objects.insert(proxy)!;
+	p.version = version == 0 ? parent.version : version;
+	p.display = parent.display;
 }
 
-<*
- Destroy a proxy, this will make it a zombie if "iface" is nonnull.
-
- @param iface : "The interface of the proxy"
-*>
-fn void? WcbProxy.destroy(&self, WcbInterface* iface = null) @inline
+fn void? instantiate(WcbProxy* parent, any proxy, WcbId id)
 {
-	assert(self.id != 1); // Can't destroy display normally
-	defer alloc::free(self.display.allocator, self);
+	WcbProxy* p = (WcbProxy*)proxy;
 
-	if (iface == null)
-	{
-		self.display.objects.remove(self.id)!;
-	}
-	else
-	{
-		self.display.objects.replace(self.id, iface)!;
-	}
+	parent.display.objects.insert_peer(id, proxy)!;
+	p.id = id;
+	p.version = parent.version;
+	p.display = parent.display;
+}
+
+fn void? destroy(any proxy)
+{
+	WcbObject impl = (WcbObject)proxy;
+	WcbProxy* p    = (WcbProxy*)proxy;
+
+	// Don't destroy object immediately, turn it into a zombie and wait for
+	// delete_id event.
+	p.display.objects.replace(p.id, impl.get_interface())!;
+	p.id = 0; // To catch uses of this object after it is destroyed
 }
 
 macro void? WcbProxy.marshal(&self, WcbHalfWord opcode, ...)
