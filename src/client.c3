@@ -1,6 +1,8 @@
 module wcb::client;
 
-import wcb;
+import wcb::protocol::client::wayland;
+import wcb::types;
+import wcb::core;
 import wcb::connection @public;
 import wcb::table @public;
 
@@ -237,7 +239,7 @@ fn sz? WcbDisplay.roundtrip(&self)
  Create a proxy from the parent/factory proxy using the interface. If version is
  not provided, the version of the parent is used.
 *>
-fn void? create(WcbProxy* parent, any proxy, WcbVersion version = 0)
+fn void? create_proxy(WcbProxy* parent, any proxy, WcbVersion version = 0)
 {
 	WcbProxy* p = (WcbProxy*)proxy;
 
@@ -246,7 +248,10 @@ fn void? create(WcbProxy* parent, any proxy, WcbVersion version = 0)
 	p.display = parent.display;
 }
 
-fn void? instantiate(WcbProxy* parent, any proxy, WcbId id)
+<*
+ Create a new proxy using the given id.
+*>
+fn void? instantiate_proxy(WcbProxy* parent, any proxy, WcbId id)
 {
 	WcbProxy* p = (WcbProxy*)proxy;
 
@@ -256,7 +261,10 @@ fn void? instantiate(WcbProxy* parent, any proxy, WcbId id)
 	p.display = parent.display;
 }
 
-fn void? destroy(any proxy)
+<*
+ Destroy the proxy
+*>
+fn void? destroy_proxy(any proxy)
 {
 	WcbObject impl = (WcbObject)proxy;
 	WcbProxy* p    = (WcbProxy*)proxy;
@@ -267,9 +275,9 @@ fn void? destroy(any proxy)
 	p.id = 0; // To catch uses of this object after it is destroyed
 }
 
-macro void? WcbProxy.marshal(&self, WcbHalfWord opcode, ...)
+macro void? marshal_proxy(WcbProxy* proxy, WcbHalfWord opcode, ...)
 {
-	self.display.ct.write(self.id, opcode, ...$vaarg)!;
+	proxy.display.ct.write(proxy.id, opcode, ...$vaarg)!;
 }
 
 fn WcbId WcbProxy.get_id(&self) @inline

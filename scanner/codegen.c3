@@ -13,6 +13,7 @@ String entity;
 String iface_type;
 String iface_upper;
 String obj_type;
+String obj_name;
 String msg_type;
 String msg_name;
 WaylandMessage[] msgs;
@@ -454,7 +455,7 @@ fn void? print_instantiate(OutStream out, WaylandInterface* iface) @local
 	)!;
 	printn(out, "{")!;
 	tablevel++;
-	printn(out, "%s::instantiate(parent, self, id)!;", entity)!;
+	printn(out, "%s::instantiate_proxy(parent, self, id)!;", entity)!;
 	if (msgs.len > 0) printn(out, "self.impl = null;")!;
 	tablevel--;
 	printn(out, "}")!;
@@ -568,13 +569,13 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 			{
 				printn(
 					out,
-					"%s::create(self, obj, version: version)!;",
+					"%s::create_proxy(self, obj, version: version)!;",
 					entity
 				)!;
 			}
 			else
 			{
-				print(out, "%s::create(", entity)!;
+				print(out, "%s::create_proxy(", entity)!;
 				printni(out, "self, _%s)!;", constructor.name)!;
 				if (msgs.len > 0)
 				{
@@ -591,7 +592,9 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 
 		print(
 			out,
-			"self.base.marshal(%sOpcode.%s.ordinal",
+			"%s::marshal_%s(self, %sOpcode.%s.ordinal",
+			entity,
+			obj_name,
 			iface_type,
 			method.name.to_upper_tcopy()
 		)!;
@@ -645,7 +648,7 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 
 		if (is_destructor && client)
 		{
-			printn(out, "client::destroy(self)!;")!;
+			printn(out, "client::destroy_proxy(self)!;")!;
 		}
 
 		tablevel--;
@@ -659,7 +662,7 @@ fn void? print_methods(OutStream out, WaylandInterface* iface) @local
 		printn(out, "fn void? %s.destroy(&self)", iface_type)!;
 		printn(out, "{")!;
 		tablevel++;
-		printn(out, "client::destroy(self)!;")!;
+		printn(out, "client::destroy_proxy(self)!;")!;
 		tablevel--;
 		printn(out, "}")!;
 		printn(out, "")!;
@@ -687,6 +690,7 @@ fn void? generate_code(
 	client = is_client;
 	entity = is_client ? "client" : "server";
 	obj_type = is_client ? "WcbProxy" : "WcbResource";
+	obj_name = is_client ? "proxy" : "resource";
 
 	defer (void)fp.close();
 
