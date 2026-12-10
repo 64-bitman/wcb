@@ -94,11 +94,7 @@ fn void? PrivDisplay.error(
 	self.errcode = code;
 }
 
-fn void? PrivDisplay.delete_id(
-	&self,
-	WlDisplay* proxy @unused,
-	uint id
-) @dynamic
+fn void? PrivDisplay.delete_id(&self, WlDisplay*, uint id) @dynamic
 {
 	self.objects.remove(id)!;
 }
@@ -215,7 +211,7 @@ struct WcbCallback (WlCallbackEvents) @local
 	bool got_done;
 }
 
-fn void? WcbCallback.done(&self, WlCallback* proxy, uint data @unused) @dynamic
+fn void? WcbCallback.done(&self, WlCallback*, uint data @unused) @dynamic
 {
 	self.got_done = true;
 	self.destroy()!;
