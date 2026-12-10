@@ -2,7 +2,6 @@ module wcb::scanner::codegen;
 
 import wcb::scanner;
 import wcb::scanner::parser;
-import std::collections::set;
 import std::io::path;
 import std::io::file;
 import std::core::string;
@@ -445,23 +444,6 @@ fn void? print_get_interface(OutStream out, WaylandInterface* iface) @local
 	printn(out, "")!;
 }
 
-fn void? print_instantiate(OutStream out, WaylandInterface* iface) @local
-{
-	printn(
-		out,
-		"fn void? %s.instantiate(&self, WcbProxy* parent, %sId id) @inline",
-		iface_type,
-		iface_type
-	)!;
-	printn(out, "{")!;
-	tablevel++;
-	printn(out, "%s::instantiate_proxy(parent, self, id)!;", entity)!;
-	if (msgs.len > 0) printn(out, "self.impl = null;")!;
-	tablevel--;
-	printn(out, "}")!;
-	printn(out, "")!;
-}
-
 fn void? print_set_impl(OutStream out, WaylandInterface* iface) @local
 {
 	if (msgs.len == 0) return;
@@ -475,30 +457,6 @@ fn void? print_set_impl(OutStream out, WaylandInterface* iface) @local
 	printn(out, "{")!;
 	tablevel++;
 	printn(out, "self.impl = impl;")!;
-	tablevel--;
-	printn(out, "}")!;
-	printn(out, "")!;
-}
-
-// Only used on server side
-fn void? print_create(OutStream out, WaylandInterface* iface) @local
-{
-	if (client) return;
-
-	printn(
-		out,
-		"fn void? %s.create(&self, WcbClient* client, WcbVersion version)",
-		iface_type
-	)!;
-	printn(out, "{")!;
-	tablevel++;
-	printn(
-		out,
-		"((%s*)self).create(client, &%s_INTERFACE, %sImpl::typeid, version)!;",
-		obj_type,
-		iface_upper,
-		iface_type
-	)!;
 	tablevel--;
 	printn(out, "}")!;
 	printn(out, "")!;
@@ -717,9 +675,7 @@ fn void? generate_code(
 		print_interface_struct(out, iface)!;
 		print_dispatch(out, iface)!;
 		print_get_interface(out, iface)!;
-		print_instantiate(out, iface)!;
 		print_set_impl(out, iface)!;
-		print_create(out, iface)!;
 		print_methods(out, iface)!;
 	}
 }

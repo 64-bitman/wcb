@@ -14,7 +14,7 @@
   // Sources compiled for all targets.
   // "sources": [ "src/**" ],
   // Test sources compiled for all targets.
-  "test-sources": [ "src/**", "test/**", "build/client_protocol.c3" ],
+  "test-sources": [ "src/**", "test/**", "build/client_protocol.c3", "build/server_protocol.c3" ],
 
   "script-dir": ".",
   // C sources if the project also compiles C sources
