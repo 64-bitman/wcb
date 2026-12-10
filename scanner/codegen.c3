@@ -91,7 +91,12 @@ fn void? print_types(OutStream out, WaylandInterface* iface) @local
 {
 	// Create a separate type for implementing WcbObject, so that WcbObject
 	// methods cannot be called from the main object.
-	printn(out, "typedef %sImpl (WcbObject) = %s;", iface_type, iface_type)!;
+	printn(
+		out,
+		"typedef %sImpl (WcbObject) @local = %s;",
+		iface_type,
+		iface_type
+	)!;
 	printn(out, "")!;
 
 	// Also make the object implement its own interface, so that it is possible
