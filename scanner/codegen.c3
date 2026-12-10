@@ -135,12 +135,12 @@ fn void? print_types(OutStream out, WaylandInterface* iface) @local
 	// Print messages
 	foreach (&msg : msgs)
 	{
-		print(out, "fn void? %s(", msg.name)!;
+		print(out, "fn void? %s(%s* %s", msg.name, iface_type, obj_name)!;
 
 		// Print arguments
 		foreach (arg_idx, &arg : msg.args)
 		{
-			if (arg_idx > 0) printi(out, ", ")!;
+			printi(out, ", ")!;
 			switch (arg.type)
 			{
 				case "int":
@@ -354,7 +354,7 @@ fn void? print_dispatch(OutStream out, WaylandInterface* iface) @local
 		printn(out, "{")!;
 		tablevel++;
 
-		print(out, "impl.%s(", msg.name)!;
+		print(out, "impl.%s((%s*)self, ", msg.name, iface_type)!;
 
 		// Print arguments
 		foreach (arg_idx, &arg : msg.args)

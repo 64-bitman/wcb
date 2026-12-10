@@ -35,11 +35,7 @@ struct WcbClientInfo
 	Gid_t gid;
 }
 
-typedef PrivClient (WlDisplayRequests) @local = inline WcbClient;
-
-struct WcbRegistry (WlRegionRequests) @local
-{
-}
+typedef PrivClient (WlDisplayRequests, WlRegistryRequests) @local = inline WcbClient;
 
 struct WcbClient
 {
@@ -49,7 +45,7 @@ struct WcbClient
 	WcbConnection ct;
 	WcbTable objects;
 
-	WlDisplay* display;
+	WlDisplay display;
 
 	WcbClientList link;
 }

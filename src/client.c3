@@ -77,7 +77,13 @@ fn bool? WcbDisplay.flush(&self)
 	return self.ct.pending_output() == 0;
 }
 
-fn void? PrivDisplay.error(&self, WcbId id, uint code, String msg) @dynamic
+fn void? PrivDisplay.error(
+	&self,
+	WlDisplay* proxy @unused,
+	WcbId id,
+	uint code,
+	String msg
+) @dynamic
 {
 	String old;
 	if (self.errid != 0) old = self.errmsg;
@@ -88,7 +94,11 @@ fn void? PrivDisplay.error(&self, WcbId id, uint code, String msg) @dynamic
 	self.errcode = code;
 }
 
-fn void? PrivDisplay.delete_id(&self, uint id) @dynamic
+fn void? PrivDisplay.delete_id(
+	&self,
+	WlDisplay* proxy @unused,
+	uint id
+) @dynamic
 {
 	self.objects.remove(id)!;
 }
@@ -205,7 +215,7 @@ struct WcbCallback (WlCallbackEvents) @local
 	bool got_done;
 }
 
-fn void? WcbCallback.done(&self, uint data @unused) @dynamic
+fn void? WcbCallback.done(&self, WlCallback* proxy, uint data @unused) @dynamic
 {
 	self.got_done = true;
 	self.destroy()!;
