@@ -57,6 +57,15 @@ struct WcbResource
 	WcbClient* client;
 }
 
+fn void? PrivClient.sync(&self, WlDisplay* display, WlCallbackId id) @dynamic
+{
+	WlCallback callback;
+
+	instantiate_resource(self, &callback, id, 1)!;
+	callback.done(0)!;
+	destroy_resource(&callback)!;
+}
+
 fn void? create_resource(WcbClient* client, any resource, WcbVersion version)
 {
 	WcbResource* r = (WcbResource*)resource;
